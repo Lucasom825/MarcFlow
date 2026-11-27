@@ -9,6 +9,21 @@ jobs:
   verify-curated-nexus:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: nexus097_ci_root_fixture_only
+          MYSQL_DATABASE: nexus097
+          MYSQL_USER: nexus097
+          MYSQL_PASSWORD: nexus097_ci_fixture_only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysql --protocol=tcp -h 127.0.0.1 -u nexus097 -pnexus097_ci_fixture_only -D nexus097 -e 'SELECT 1'"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
     steps:
       - name: Checkout main-derived release candidate (no push tokens)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -32,6 +47,15 @@ jobs:
           npx --no-install tsx --test scripts/nexus/test-memora2-hmac-bound-084.ts
           npx --no-install tsx --test scripts/nexus/test-memora2-db-reauth-085.ts
           npx --no-install tsx --test scripts/nexus/test-memora2-private-transport-096.ts
+      - name: Real isolated MySQL and Prisma account checks (097)
+        env:
+          NEXUS097_ISOLATED: 'true'
+          DATABASE_URL: mysql://nexus097:nexus097_ci_fixture_only@127.0.0.1:${{ job.services.mysql.ports[3306] }}/nexus097
+        run: |
+          set -euo pipefail
+          node -e 'if(process.env.GITHUB_ACTIONS!=="true"||process.env.NEXUS097_ISOLATED!=="true"||!/^mysql:\/\/nexus097:nexus097_ci_fixture_only@127\.0\.0\.1:[0-9]+\/nexus097$/.test(process.env.DATABASE_URL||""))process.exit(1)'
+          npx --no-install prisma db push --skip-generate --schema prisma/schema.prisma
+          npx --no-install tsx --test scripts/nexus/test-memora2-mysql-097.ts
       - name: All application TypeScript compile checks
         shell: bash
         run: |
@@ -51,7 +75,7 @@ jobs:
           set -euo pipefail
           git diff --check aa105ccd21a5adb8b5db342e884f8219fc7d1bc7 HEAD
           git diff --name-only aa105ccd21a5adb8b5db342e884f8219fc7d1bc7 HEAD > "$RUNNER_TEMP/pilot-paths"
-          if grep -Ev '^(src/lib/nexus-memora2-readiness-076.ts|src/lib/nexus-memora2-bridge-078.ts|src/lib/nexus-memora2-bridge-084.ts|src/lib/nexus-memora2-private-transport-096.ts|scripts/nexus/test-memora2-private-transport-096.ts|src/lib/nexus-memora2-identity-083.ts|src/lib/nexus-memora2-db-reauth-085.ts|src/app/api/nexus/memora2/readiness/route.ts|src/app/dashboard/nexus/rea/memora2-live/page.tsx|src/components/nexus/memora2-live-078.tsx|scripts/nexus/test-memora2-readiness-076.ts|scripts/nexus/test-memora2-bridge-078.ts|scripts/nexus/test-memora2-identity-083.ts|scripts/nexus/test-memora2-hmac-bound-084.ts|scripts/nexus/test-memora2-db-reauth-085.ts|scripts/nexus/PILOTO-MEMORA2-READONLY.md|scripts/nexus/NEXUS-096-PRIVATE-TRANSPORT.md|\.github/workflows/pilot-memora2-readonly-20261113.yml)$' "$RUNNER_TEMP/pilot-paths"; then
+          if grep -Ev '^(src/lib/nexus-memora2-readiness-076.ts|src/lib/nexus-memora2-bridge-078.ts|src/lib/nexus-memora2-bridge-084.ts|src/lib/nexus-memora2-private-transport-096.ts|scripts/nexus/test-memora2-private-transport-096.ts|src/lib/nexus-memora2-identity-083.ts|src/lib/nexus-memora2-db-reauth-085.ts|src/app/api/nexus/memora2/readiness/route.ts|src/app/dashboard/nexus/rea/memora2-live/page.tsx|src/components/nexus/memora2-live-078.tsx|scripts/nexus/test-memora2-readiness-076.ts|scripts/nexus/test-memora2-bridge-078.ts|scripts/nexus/test-memora2-identity-083.ts|scripts/nexus/test-memora2-hmac-bound-084.ts|scripts/nexus/test-memora2-db-reauth-085.ts|scripts/nexus/PILOTO-MEMORA2-READONLY.md|scripts/nexus/NEXUS-096-PRIVATE-TRANSPORT.md|scripts/nexus/NEXUS-097-MYSQL-LAB.md|scripts/nexus/test-memora2-mysql-097.ts|\.github/workflows/pilot-memora2-readonly-20261113.yml)$' "$RUNNER_TEMP/pilot-paths"; then
             echo 'BLOCKED: unauthorized code or configuration in pilot branch'; exit 1
           fi
           test ! -e scripts/nexus/experiments/access-086-sqlite.mjs
