@@ -31,6 +31,7 @@ jobs:
           npx --no-install tsx --test scripts/nexus/test-memora2-identity-083.ts
           npx --no-install tsx --test scripts/nexus/test-memora2-hmac-bound-084.ts
           npx --no-install tsx --test scripts/nexus/test-memora2-db-reauth-085.ts
+          npx --no-install tsx --test scripts/nexus/test-memora2-private-transport-096.ts
       - name: All application TypeScript compile checks
         shell: bash
         run: |
@@ -50,7 +51,7 @@ jobs:
           set -euo pipefail
           git diff --check aa105ccd21a5adb8b5db342e884f8219fc7d1bc7 HEAD
           git diff --name-only aa105ccd21a5adb8b5db342e884f8219fc7d1bc7 HEAD > "$RUNNER_TEMP/pilot-paths"
-          if grep -Ev '^(src/lib/nexus-memora2-readiness-076.ts|src/lib/nexus-memora2-bridge-078.ts|src/lib/nexus-memora2-bridge-084.ts|src/lib/nexus-memora2-identity-083.ts|src/lib/nexus-memora2-db-reauth-085.ts|src/app/api/nexus/memora2/readiness/route.ts|src/app/dashboard/nexus/rea/memora2-live/page.tsx|src/components/nexus/memora2-live-078.tsx|scripts/nexus/test-memora2-readiness-076.ts|scripts/nexus/test-memora2-bridge-078.ts|scripts/nexus/test-memora2-identity-083.ts|scripts/nexus/test-memora2-hmac-bound-084.ts|scripts/nexus/test-memora2-db-reauth-085.ts|scripts/nexus/PILOTO-MEMORA2-READONLY.md|\.github/workflows/pilot-memora2-readonly-20261113.yml)$' "$RUNNER_TEMP/pilot-paths"; then
+          if grep -Ev '^(src/lib/nexus-memora2-readiness-076.ts|src/lib/nexus-memora2-bridge-078.ts|src/lib/nexus-memora2-bridge-084.ts|src/lib/nexus-memora2-private-transport-096.ts|scripts/nexus/test-memora2-private-transport-096.ts|src/lib/nexus-memora2-identity-083.ts|src/lib/nexus-memora2-db-reauth-085.ts|src/app/api/nexus/memora2/readiness/route.ts|src/app/dashboard/nexus/rea/memora2-live/page.tsx|src/components/nexus/memora2-live-078.tsx|scripts/nexus/test-memora2-readiness-076.ts|scripts/nexus/test-memora2-bridge-078.ts|scripts/nexus/test-memora2-identity-083.ts|scripts/nexus/test-memora2-hmac-bound-084.ts|scripts/nexus/test-memora2-db-reauth-085.ts|scripts/nexus/PILOTO-MEMORA2-READONLY.md|scripts/nexus/NEXUS-096-PRIVATE-TRANSPORT.md|\.github/workflows/pilot-memora2-readonly-20261113.yml)$' "$RUNNER_TEMP/pilot-paths"; then
             echo 'BLOCKED: unauthorized code or configuration in pilot branch'; exit 1
           fi
           test ! -e scripts/nexus/experiments/access-086-sqlite.mjs
