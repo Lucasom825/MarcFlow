@@ -1,6 +1,7 @@
 import {NextResponse} from "next/server";
 import {evaluateNexusIdentity083,readNexusOwnerGrant083} from "@/lib/nexus-memora2-identity-083";
-import {readMemora2Bridge084} from "@/lib/nexus-memora2-bridge-084";
+import {readMemoraWithDurableGrant099} from "@/lib/nexus-memora2-durable-grant-099";
+import {getNexusPrivateRuntime100} from "@/lib/nexus-memora2-runtime-100";
 import {revalidateNexusUser085} from "@/lib/nexus-memora2-db-reauth-085";
 import {prisma} from "@/lib/prisma";
 import {auth} from "@/lib/auth";
@@ -44,15 +45,13 @@ export async function GET(){
   const grant=readNexusOwnerGrant083(process.env);
   if(!grant)return NextResponse.json({error:"Não autorizado."},{status:403,headers:H});
   try{
-    const result=await readMemora2Bridge084(config,{
-      memoraOwnerId:grant.memoraOwnerId,
-      grantId:grant.grantId
-    });
+    const runtimeAccess=getNexusPrivateRuntime100();
+    const result=await readMemoraWithDurableGrant099(config,grant,runtimeAccess?.binding,runtimeAccess?.check);
     return NextResponse.json(result,{headers:H});
   }catch(error){
     if(error instanceof Bridge078Error)
       return NextResponse.json({error:"Consulta ao Memora 2 indisponível.",code:error.code},
-        {status:502,headers:H});
+        {status:error.code==="PRIVATE_TRANSPORT_DENIED"?503:502,headers:H});
     return NextResponse.json({error:"Falha na consulta."},{status:502,headers:H});
   }
 }

@@ -2,18 +2,21 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
 const database = process.env.DATABASE_URL ?? "";
 assert.equal(process.env.GITHUB_ACTIONS, "true", "CI only");
 assert.equal(process.env.NEXUS098_ISOLATED, "true", "explicit sandbox required");
 assert.match(database, /^mysql:\/\/nexus097:nexus097_ci_fixture_only@127\.0\.0\.1:[0-9]+\/nexus097$/, "fixture database only");
+const integrated = process.env.NEXUS100_ISOLATED === "true";
+const sourceFile = "src/lib/nexus-memora2-runtime-100.ts";
+let originalProvider, createdGrantTable=false;
 const db = new PrismaClient();
 const fixture = {id: "synthetic_nexus098_owner", email: "nexus098-owner@example.test", password: randomBytes(24).toString("hex")};
 const expiry = new Date((Math.floor(Date.now()/1000)+900)*1000).toISOString();
@@ -88,6 +91,22 @@ try {
   assert.equal(await db.user.count(), 0, "lab database must be empty");
   await db.user.create({data:{id:fixture.id,email:fixture.email,password:await bcrypt.hash(fixture.password,10),role:"OWNER"}});
   seeded = true;
+  if (integrated) {
+    const original = await readFile(sourceFile, "utf8");
+    const marker = "  return undefined; // NEXUS100_NO_PROVIDER";
+    assert.ok(original.includes(marker), "production resolver must default closed");
+    await db.$executeRaw(Prisma.sql`CREATE TABLE nexus100_lab_grant (
+    grant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    nexus_user_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    memora_owner_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    valid_until DATETIME(3) NOT NULL, revoked_at DATETIME(3) NULL)`);
+    createdGrantTable = true;
+    await db.$executeRaw(Prisma.sql`INSERT INTO nexus100_lab_grant
+      (grant_id,nexus_user_id,memora_owner_id,valid_until)
+      VALUES (${"grant_synthetic_web_lab_098"}, ${fixture.id}, ${"00000000-0000-4000-8000-000000000001"}, ${new Date(expiry)})`);
+    originalProvider = original;
+    await writeFile(sourceFile, "import {Prisma} from \"@prisma/client\";\nimport {prisma} from \"@/lib/prisma\";\nimport {payloadNexus084} from \"@/lib/nexus-memora2-bridge-084\";\nimport {createHmac,timingSafeEqual} from \"node:crypto\";\n" + "\n" + original.replace(marker, "\n const {NEXUS100_ISOLATED,GITHUB_ACTIONS,DATABASE_URL,NEXUS_MEMORA2_BRIDGE_SECRET}=process.env;\n if(NEXUS100_ISOLATED!==\"true\"||GITHUB_ACTIONS!==\"true\"||!/^mysql:\\/\\/nexus097:nexus097_ci_fixture_only@127\\.0\\.0\\.1:[0-9]+\\/nexus097$/.test(DATABASE_URL??\"\")||!NEXUS_MEMORA2_BRIDGE_SECRET) return undefined;\n const secret=NEXUS_MEMORA2_BRIDGE_SECRET;\n return {\n  check: async (grant, now)=>{\n   const rows=await prisma.$queryRaw<Array<{grant_id:string}>>(Prisma.sql`SELECT grant_id FROM nexus100_lab_grant\n    WHERE grant_id=${grant.grantId} AND nexus_user_id=${grant.nexusUserId}\n    AND memora_owner_id=${grant.memoraOwnerId} AND valid_until=${new Date(grant.expiresAt)}\n    AND valid_until>${now} AND revoked_at IS NULL LIMIT 2`);\n   return rows.length===1;\n  },\n  binding:{fetch:async(req)=>{\n    const expectedGrant={memoraOwnerId:\"00000000-0000-4000-8000-000000000001\",grantId:\"grant_synthetic_web_lab_098\"};\n    if(req.headers.has(\"cookie\")||req.headers.has(\"authorization\")||\n      req.headers.get(\"x-memora-nexus-owner\")!==expectedGrant.memoraOwnerId||\n      req.headers.get(\"x-memora-nexus-grant\")!==expectedGrant.grantId) return new Response(null,{status:403});\n    const ts=req.headers.get(\"x-memora-nexus-timestamp\")??\"\", nonce=req.headers.get(\"x-memora-nexus-nonce\")??\"\";\n    const sig=req.headers.get(\"x-memora-nexus-signature\")??\"\";\n    const expected=createHmac(\"sha256\",secret).update(payloadNexus084(ts,nonce,expectedGrant)).digest();\n    if(!/^[a-f0-9]{64}$/.test(sig)||!timingSafeEqual(expected,Buffer.from(sig,\"hex\")))return new Response(null,{status:403});\n    return Response.json({schema:\"MEMORA2_NEXUS_READINESS_V1\",source:\"MEMORA2_SCOPED_READONLY\",\n      items:[{id:\"m2_\"+\"c\".repeat(30),source:\"recorded\",status:\"PROCESSED\",createdAt:\"2026-11-27T12:00:00.000Z\",pdfVersion:1,hasSavedPdf:true,originalName:\"LAB_CANARY_MUST_NOT_BE_EXPOSED\"}]});\n  }},\n };"));
+  }
   child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--webpack", "--hostname", "127.0.0.1", "--port", String(port)], {
     env: {
       PATH: process.env.PATH, HOME: process.env.HOME, DATABASE_URL: database,
@@ -95,7 +114,8 @@ try {
       NEXTAUTH_URL: origin, NEXT_TELEMETRY_DISABLED: "1",
       NEXT_FONT_GOOGLE_MOCKED_RESPONSES: fontFixture, NEXUS_DEMO_ONLY: "false",
       NEXUS_MEMORA2_BRIDGE_ENABLED:"true", NEXUS_MEMORA2_BRIDGE_SECRET:randomBytes(48).toString("base64url"),
-      NEXUS_MEMORA2_ORIGIN:"https://memora-lab.invalid", NEXUS_MEMORA2_ALLOWED_HOST:"memora-lab.invalid",
+      NEXUS_MEMORA2_ORIGIN:"https://memora-bridge.internal", NEXUS_MEMORA2_ALLOWED_HOST:"memora-bridge.internal",
+      GITHUB_ACTIONS: integrated ? "true" : "false", NEXUS100_ISOLATED: integrated ? "true" : "false",
       NEXUS_MEMORA2_OWNER_EMAIL:fixture.email, NEXUS_MEMORA2_IDENTITY_APPROVED:"true", NEXUS_MEMORA2_IDENTITY_REVOKED:"false",
       NEXUS_MEMORA2_APPROVED_NEXUS_USER_ID:fixture.id, NEXUS_MEMORA2_APPROVED_NEXUS_EMAIL:fixture.email,
       NEXUS_MEMORA2_APPROVED_MEMORA_OWNER_ID:"00000000-0000-4000-8000-000000000001",
@@ -129,6 +149,26 @@ try {
   assert.equal(authorizedPage.status, 200);
   assert.match(await authorizedPage.text(), /Consulta autenticada do Memora 2/);
   console.log("PASS HTTP Credentials login, JWT session and authenticated dashboard render");
+  if (integrated) {
+    const ready=await request(api,{},true);
+    assert.equal(ready.status,200);
+    assert.match(ready.headers.get("cache-control")??"", /no-store/);
+    const raw=await ready.text();
+    assert.doesNotMatch(raw,/LAB_CANARY_MUST_NOT_BE_EXPOSED|originalName/);
+    const payload=JSON.parse(raw);
+    assert.equal(payload.items.length,1);
+    assert.equal(payload.items[0].readiness,"PDF_PRESENT_NOT_VALIDATED");
+    assert.equal(payload.writes_performed,0);
+    console.log("PASS actual HTTP route reached private signed fixture and stripped remote private fields");
+    assert.equal(await db.$executeRaw(Prisma.sql`UPDATE nexus100_lab_grant SET revoked_at=${new Date()} WHERE grant_id=${"grant_synthetic_web_lab_098"}`),1);
+    const stillOwner=await request("/api/auth/session",{},true);
+    assert.equal((await stillOwner.json()).user?.role,"OWNER");
+    await checkDenied(api,503);
+    console.log("PASS persistent grant revocation denies next HTTP request with unchanged OWNER session");
+  } else {
+    await checkDenied(api,503);
+    console.log("PASS default runtime has no private binding and no fallback");
+  }
 
   await db.user.update({where:{id:fixture.id},data:{role:"STAFF"}});
   const oldSession = await request("/api/auth/session", {}, true);
@@ -151,6 +191,8 @@ try {
     await Promise.race([stopped,wait(4000,undefined,{ref:false})]);
     if (child.exitCode === null) child.kill("SIGKILL");
   }
+  if (originalProvider !== undefined) await writeFile(sourceFile, originalProvider);
+  if (createdGrantTable) await db.$executeRaw(Prisma.sql`DROP TABLE nexus100_lab_grant`);
   if (seeded) await db.user.deleteMany({where:{id:fixture.id}});
   await db.$disconnect();
   await rm(artifacts,{force:true,recursive:true});

@@ -109,7 +109,8 @@ test("bad responses fail closed and cannot leak meeting IDs",async()=>{
 });
 test("operational API only invokes protocol v2; no v1 fallback",()=>{
  const s=readFileSync("src/app/api/nexus/memora2/readiness/route.ts","utf8");
- assert.match(s,/readMemora2Bridge084\(config/);
+ assert.match(s,/readMemoraWithDurableGrant099\(config,grant/);
+ assert.doesNotMatch(s, /readMemora2Bridge084|\bfetch\s*\(/);
  assert.match(s,/readNexusOwnerGrant083\(process.env\)/);
  assert.doesNotMatch(s,/readMemora2Bridge078\(/);
  assert.match(s,/evaluateNexusIdentity083/);

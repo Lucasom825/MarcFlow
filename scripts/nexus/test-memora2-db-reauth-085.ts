@@ -80,7 +80,7 @@ test("live NEXUS API requires DB recheck before Memora GET",()=>{
   const page=readFileSync(
     "src/app/dashboard/nexus/rea/memora2-live/page.tsx","utf8");
   const reauth=route.indexOf("await revalidateNexusUser085(");
-  const remote=route.indexOf("await readMemora2Bridge084(");
+  const remote=route.indexOf("await readMemoraWithDurableGrant099(");
   assert.ok(reauth>0 && reauth<remote);
   assert.match(route,/status:current\.reason==="DATABASE_UNAVAILABLE"\?503:403/);
   assert.match(page,/await revalidateNexusUser085\(/);
