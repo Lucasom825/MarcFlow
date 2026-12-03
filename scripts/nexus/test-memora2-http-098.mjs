@@ -21,7 +21,7 @@ const api = "/api/nexus/memora2/readiness";
 const page = "/dashboard/nexus/rea/memora2-live";
 const artifacts = await mkdtemp(join(tmpdir(), "nexus098-"));
 const fontFixture = join(artifacts, "fonts.cjs");
-await writeFile(fontFixture, "module.exports = new Proxy({}, { get: (_, key) => typeof key === 'string' && key.startsWith('https://fonts.googleapis.com/') ? '/* fixture fonts only */' : undefined });\n");
+await writeFile(fontFixture, "module.exports = new Proxy({}, { get: (_, key) => typeof key === 'string' && key.startsWith('https://fonts.googleapis.com/') ? '@font-face { font-family: LabFont; font-style: normal; font-weight: 100 900; font-display: swap; src: local(LabFont); }' : undefined });\n");
 const port = await new Promise((resolve, reject) => {
   const server = createServer().once("error", reject).listen(0, "127.0.0.1", () => {
     const assigned = server.address().port;
